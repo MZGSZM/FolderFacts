@@ -18,10 +18,10 @@ None of it is written to the report. Content only shows up if you ask for it wit
 --csv-headers, --json-keys or --outline. Use --anonymize to hide names too.
 
 Usage:
-  python3 folder-facts.py /path/to/folder
-  python3 folder-facts.py . --anonymize --save-map
-  python3 folder-facts.py . --compare old_report.json
-  python3 folder-facts.py --help
+  python3 folder_facts.py /path/to/folder
+  python3 folder_facts.py . --anonymize --save-map
+  python3 folder_facts.py . --compare old_report.json
+  python3 folder_facts.py --help
 
 Python 3.8 or newer, standard library only.
 """
@@ -50,8 +50,8 @@ from pathlib import Path
 
 VERSION = "1.0.0"
 SCHEMA_VERSION = 3          # layout of the JSON report, goes up when that changes
-GENERATOR = "folder-facts.py"
-OLD_NAME = "folder-report.py"   # what the script was called in MZGSZM/scripts
+GENERATOR = "folder_facts.py"
+OLD_NAMES = ("folder-facts.py", "folder-report.py")     # in v1.0.0-rc1, and before that in MZGSZM/scripts
 
 EXIT_FAILED = 1
 EXIT_USAGE = 2              # what argparse uses too
@@ -928,7 +928,7 @@ def is_absent(e, st, disk):
     A second check next to is_cloud_only(), in case a sync program marks its files another way.
     Files that Windows Server deduplicated look the same, but those are all there.
     """
-    return (os.name == "nt" and st.st_size > 0 and disk == 0
+    return (not hasattr(st, "st_blocks") and st.st_size > 0 and disk == 0
             and getattr(e.stat(follow_symlinks=False), "st_reparse_tag", 0) != DEDUP_TAG)
 
 
@@ -959,7 +959,7 @@ def file_stat(e):
 def is_own_report(name, head):
     """True for files an earlier run wrote, so a second scan of the same folder doesn't include them."""
     def signed(part):
-        return any(script.encode() in part for script in (GENERATOR, OLD_NAME))
+        return any(script.encode() in part for script in (GENERATOR,) + OLD_NAMES)
 
     if name.endswith(".md"):
         return head.startswith(b"# Folder Report: ") and signed(head[:2048])

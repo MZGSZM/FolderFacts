@@ -10,6 +10,7 @@ from ctypes import wintypes
 FULL_HYDRATION = 2
 ALWAYS_FULL_POPULATION = 3
 MARK_IN_SYNC = 2
+ALREADY_COMPLETE = 1                   # for a folder, or Windows asks a sync program what is in it
 DIRECTORY = 0x10
 ARCHIVE = 0x20
 SOME_TIME = 133800000000000000          # December 2024, the way Windows counts
@@ -65,6 +66,6 @@ def make_online_only(folder, sizes):
         entry.FileAttributes = DIRECTORY if size is None else ARCHIVE
         entry.FileSize = size or 0
         entry.FileIdentity, entry.FileIdentityLength = pointer, length
-        entry.Flags = MARK_IN_SYNC
+        entry.Flags = MARK_IN_SYNC | (ALREADY_COMPLETE if size is None else 0)
     check(api.CfCreatePlaceholders(root, files, len(files), 0, None), "CfCreatePlaceholders")
     return lambda: api.CfUnregisterSyncRoot(root)
