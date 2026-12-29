@@ -2,6 +2,13 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.28 - README corrections
+
+* Fixed the README saying the author runs openSUSE and has `~/bin` on their PATH.
+* Changed the install step to use `~/.local/bin`.
+
+Why: Both lines about the author's setup went in without being checked.
+
 ## 2026.12.28 - v1.0.0-rc1 - New name, own repo, privacy leaks closed, correct sizes, comparing reports - Release [here](https://github.com/MZGSZM/FolderFacts/releases/tag/v1.0.0-rc1)
 
 * BREAKING: This is now called FolderFacts, and the script is `folder-facts.py`. It was `folder-report.py` in `MZGSZM/scripts`. Update any command or scheduled job that runs the old one. Your old reports still work with `--compare`.

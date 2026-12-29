@@ -6,13 +6,13 @@ A single Python script that describes a folder's layout, sizes, dates and file t
 
 * Python 3.8 or newer. It only uses the standard library, so there's no pip install step.
 
-I'm on openSUSE, where `python3` is already installed. If yours isn't, it's `sudo zypper install python3` in my case, or `sudo apt install python3`, `sudo dnf install python3`, or whichever package manager your system uses. On Windows, install Python from python.org.
+I mostly use Windows, where you can install Python from python.org. On Linux it could be `sudo apt install python3`, `sudo dnf install python3`, or whichever package manager your system uses.
 
 ## Install
 
 1. Download the script: `curl -LO https://github.com/MZGSZM/FolderFacts/releases/latest/download/folder-facts.py`
 2. Make it executable: `chmod +x folder-facts.py`
-3. Move it to a folder on your PATH: `mv folder-facts.py ~/bin/`, since that's on mine. Yours could be `~/.local/bin`, you'll have to check with `echo "$PATH"`.
+3. Move it to a folder on your PATH: `mv folder-facts.py ~/.local/bin/`. It could be `~/bin` on your system, you'll have to check with `echo "$PATH"`.
 4. Check that it runs: `folder-facts.py --version`
 
 Now you can run it from any folder. On Windows, skip steps 2 and 3, and use `python folder-facts.py` from the folder you downloaded it to.
