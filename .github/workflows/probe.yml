@@ -1,0 +1,27 @@
+name: Cloud files probe (temporary)
+on:
+  push:
+    branches: [test-cloud-files]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.x"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Make placeholders and look at them
+        shell: pwsh
+        run: |
+          python probe/cloud_probe.py make "$env:USERPROFILE\probe\cloud"
+          Write-Output "=== attrib"
+          attrib "$env:USERPROFILE\probe\cloud\*"
+          Write-Output "=== rc1 script"
+          python folder-facts.py "$env:USERPROFILE\probe\cloud" -q -o "$env:TEMP\old"
+          Get-Content "$env:TEMP\old.md" | Select-String -Pattern "├|└|Cloud|unreadable|Couldn"
