@@ -7,7 +7,7 @@ permissions:
 jobs:
   probe:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:

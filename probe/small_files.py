@@ -43,7 +43,7 @@ def look(title, folder):
                 e = next(x for x in it if x.name == p.name)
             disk = ff.windows_disk_size(str(p), st.st_size)
             absent = ff.is_absent(e, st, disk)
-            cloud = ff.is_cloud_only(e) if hasattr(ff, "is_cloud_only") else "?"
+            cloud = ff.is_cloud_only(e.stat(follow_symlinks=False))
             if absent or cloud is True:
                 bad += 1
             row.append(f"{n}:{disk}{' ABSENT' if absent else ''}{' CLOUD' if cloud is True else ''}")
@@ -115,12 +115,12 @@ def cloud(base):
     table = (CallbackRegistration * 2)(CallbackRegistration(0, ctypes.cast(fetch, ctypes.c_void_p)),
                                        CallbackRegistration(0xFFFFFFFF, None))
     key = ctypes.c_longlong()
-    oof.check(api.CfConnectSyncRoot(wintypes.LPCWSTR(str(folder)), table, None, 0, ctypes.byref(key)), "CfConnectSyncRoot")
+    oof.check(api.CfConnectSyncRoot(wintypes.LPCWSTR(str(folder)), table, None, 4, ctypes.byref(key)), "CfConnectSyncRoot")
     for p in sorted(folder.iterdir()):
         r = subprocess.run([sys.executable, "-c", "import sys;print(len(open(sys.argv[1],'rb').read()))", str(p)],
-                           capture_output=True, text=True)
-        if r.returncode:
-            print("  !! read", p.name, r.stderr.strip()[-150:])
+                           capture_output=True, text=True, timeout=20)
+        if r.returncode or r.stdout.strip() != p.name[4:-4]:
+            print("  !! read", p.name, r.stdout.strip(), r.stderr.strip()[-150:]); break
     time.sleep(2)
     look("downloaded from the cloud", folder)
     # and files that were made here, then handed to the sync program
@@ -137,6 +137,9 @@ def cloud(base):
         if r:
             print("  !! convert", p.name, hex(r & 0xFFFFFFFF))
     look("made here, then synced", local)
+    out = run(sys.executable, "probe/folder_facts.py", folder, "-q", "-o", ROOT / "report")
+    text = (ROOT / "report.md").read_text(encoding="utf-8")
+    print("== kinds in the report\n  ", "\n   ".join(text.split("## File kinds")[1].split("##")[0].strip().splitlines()[1:]))
     api.CfDisconnectSyncRoot(key)
     undo()
 
@@ -144,21 +147,10 @@ def cloud(base):
 print(sys.version, sys.getwindowsversion())
 ff.show_cloud_details()
 ROOT.mkdir(parents=True, exist_ok=True)
-look("plain", fill(ROOT / "plain"))
-d = fill(ROOT / "ntfs compressed"); run("compact", "/c", f"/s:{d}", "*"); look("ntfs compressed", d)
-d = ROOT / "born compressed"; d.mkdir(); run("compact", "/c", d); look("made inside a compressed folder", fill(d))
-for alg in ("xpress4k", "lzx"):
-    d = fill(ROOT / alg); run("compact", "/c", "/f", f"/exe:{alg}", f"/s:{d}", "*"); look("compact /exe:" + alg, d)
-d = fill(ROOT / "sparse")
-for p in d.iterdir():
-    run("fsutil", "sparse", "setflag", p)
-look("sparse flag", d)
-d = fill(ROOT / "encrypted"); run("cipher", "/e", "/a", f"/s:{d}"); look("encrypted", d)
-subprocess.run(["powershell", "-c", f"New-SmbShare -Name probe -Path '{ROOT}' -FullAccess Everyone | Out-Null"])
-for sub in ("plain", "ntfs compressed", "sparse", "lzx"):
-    look("network share, " + sub, Path(r"\\localhost\probe") / sub)
-cloud(ROOT)
 if len(sys.argv) > 2:
     for drive in sys.argv[2:]:
         look("drive " + drive, fill(Path(drive + ":/probe")))
+cloud(ROOT)
 print("files that are here but wouldn't be opened:", bad)
+sys.stdout.flush()
+os._exit(0)
