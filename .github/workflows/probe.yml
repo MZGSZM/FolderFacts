@@ -6,22 +6,29 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.8", "3.x"]
+        os: [windows-2022, windows-latest, windows-11-arm]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.13"
       - name: Make placeholders and look at them
         shell: pwsh
         run: |
-          python probe/cloud_probe.py make "$env:USERPROFILE\probe\cloud"
-          Write-Output "=== attrib"
-          attrib "$env:USERPROFILE\probe\cloud\*"
+          $c = "$env:USERPROFILE\probe\cloud"
+          python probe/cloud_probe.py make $c
+          Write-Output "=== check"
+          python probe/onedrive-check.py $c
           Write-Output "=== rc1 script"
-          python folder-facts.py "$env:USERPROFILE\probe\cloud" -q -o "$env:TEMP\old"
-          Get-Content "$env:TEMP\old.md" | Select-String -Pattern "├|└|Cloud|unreadable|Couldn"
+          python folder-facts.py $c -q --hash -o "$env:TEMP\old"
+          (Get-Content "$env:TEMP\old.md" -Encoding utf8) | Select-String -NoEmphasis -Pattern "──|Cloud|unreadable|Couldn"
+          Write-Output "=== what each kind of access does"
+          python -c "import sys,os; p=sys.argv[1]+r'\online only.txt'; f=open(p,'rb'); print('open worked'); 
+          try: print('read', len(f.read(10)))
+          except OSError as e: print('read failed', e)" $c
+          Write-Output "=== check again"
+          python probe/onedrive-check.py $c
