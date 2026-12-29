@@ -64,7 +64,7 @@ A name and a size can't tell you that a `.txt` file is really a PNG, or that a 1
 * The file list inside ZIP files, to count entries
 * With `--hash`, whole files that have the same size, beginning and end
 
-None of it is written to the report, and nothing is ever sent anywhere. Files that only exist in OneDrive or iCloud aren't opened at all, since that would download them. On Windows that goes for any file that takes up no space on disk.
+None of it is written to the report, and nothing is ever sent anywhere. Files that only exist in OneDrive or iCloud aren't opened at all, since that would download them. On Windows that goes for any file that takes up no space on disk, unless Windows compressed it.
 
 Both versions of the report contain:
 

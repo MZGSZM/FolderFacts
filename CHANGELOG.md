@@ -2,6 +2,12 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.29 - v1.0.0-rc3 - Compressed files full of zeros - Release [here](https://github.com/MZGSZM/FolderFacts/releases/tag/v1.0.0-rc3)
+
+* Fixed files full of zeros not being opened when Windows compression is turned on for them. They show up as "zero-filled" again, and a damaged PDF or photo like that is back in the list of files that don't match their extension.
+
+Why: Windows says those files take up no space on disk, so the new check in v1.0.0-rc2 took them for online-only files.
+
 ## 2026.12.29 - v1.0.0-rc2 - Script renamed, real disk sizes on Windows, better file kinds, more care with online-only files - Release [here](https://github.com/MZGSZM/FolderFacts/releases/tag/v1.0.0-rc2)
 
 * BREAKING: The script is now `folder_facts.py`, with an underscore. Update any command or scheduled job that runs `folder-facts.py`. Your old reports still work with `--compare`.

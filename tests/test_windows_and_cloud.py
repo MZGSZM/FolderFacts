@@ -12,6 +12,11 @@ def entry(**stat):
     return SimpleNamespace(is_symlink=lambda: False, stat=lambda follow_symlinks: SimpleNamespace(**stat))
 
 
+def compress(path):
+    """Turn on Windows compression for a file, or for everything that gets made in a folder."""
+    subprocess.run(["compact", "/c", str(path)], check=True, stdout=subprocess.DEVNULL)
+
+
 class Junctions(FolderTest):
     def test_recognized_by_their_tag(self):
         self.assertTrue(script.is_link(entry(st_reparse_tag=0xA0000003)))
@@ -84,6 +89,17 @@ class RealOnlineOnlyFiles(FolderTest):
         with mock.patch.object(script, "is_cloud_only", return_value=False):
             self.check_left_alone("nothing on disk, not opened")
 
+    def test_left_alone_in_a_compressed_folder(self):
+        from online_only_files import make_online_only
+        folder = self.folder / "compressed"
+        folder.mkdir()
+        compress(folder)
+        self.addCleanup(make_online_only(folder, {"song.mp3": 5000}))
+        with mock.patch.object(script.Scanner, "read_ends", side_effect=script.Scanner.read_ends) as read:
+            r = self.scan()
+        self.assertEqual(read.call_count, 1)                    # here.txt
+        self.assertIn("song.mp3  (4.9 KB, cloud-only, not downloaded", r.tree)
+
     def test_left_alone_when_ignored_or_too_deep(self):
         for args in (("--max-depth", "0"), ("--ignore", "*.txt")):
             self.assertEqual(self.scan(*args).status, 0)
@@ -100,10 +116,20 @@ class SizeOnDisk(FolderTest):
     @unittest.skipUnless(os.name == "nt", "Windows only")
     def test_compressed_file(self):
         path = self.write("log.txt", "the same line over and over\n" * 20000)
-        subprocess.run(["compact", "/c", str(path)], check=True, stdout=subprocess.DEVNULL)
+        compress(path)
         r = self.scan()
         self.assertLess(r.summary["disk_size"], r.summary["total_size_bytes"] / 2)
         self.assertIn(" on disk, 20,000 lines", r.tree)
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_compressed_file_full_of_zeros(self):
+        """Windows says it takes up 0 bytes, but it's there, and a PDF like that is damaged."""
+        path = self.write("scan.pdf", bytes(70000))
+        compress(path)
+        self.assertEqual(script.windows_disk_size(str(path), 70000), 0)
+        r = self.scan()
+        self.assertIn("scan.pdf  (68.4 KB, 0 B on disk, zero-filled", r.tree)
+        self.assertEqual(r.summary["extension_mismatches_count"], 1)
 
 
 class DrivesWithoutBlocks(FolderTest):

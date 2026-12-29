@@ -247,6 +247,7 @@ LONGEST_RUN_GAP = 1800      # snapshots further apart than this are never the sa
 # ---------------------------------------------------------------- Windows and cloud storage
 JUNCTION_TAG = 0xA0000003
 DEDUP_TAG = 0x80000013
+COMPRESSED = 0x800
 EXPOSE_PLACEHOLDERS = 2
 CLOUD_ATTRIBUTES = 0x1000 | 0x40000 | 0x400000      # offline, recall on open, recall on data access
 MACOS_DATALESS = 0x40000000                         # the same thing for iCloud
@@ -926,9 +927,11 @@ def is_absent(e, st, disk):
     """True for a Windows file with nothing on disk, so there's nothing here to read.
 
     A second check next to is_cloud_only(), in case a sync program marks its files another way.
-    Files that Windows Server deduplicated look the same, but those are all there.
+    Files that Windows Server deduplicated look the same, but those are all there. So do files
+    full of zeros that Windows compressed, and those need to be opened to see that they're damaged.
     """
     return (not hasattr(st, "st_blocks") and st.st_size > 0 and disk == 0
+            and not getattr(st, "st_file_attributes", 0) & COMPRESSED
             and getattr(e.stat(follow_symlinks=False), "st_reparse_tag", 0) != DEDUP_TAG)
 
 
