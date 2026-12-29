@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  windows:
     runs-on: windows-11-arm
     timeout-minutes: 8
     steps:
@@ -14,8 +14,15 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install copyparty
-      - name: WebDAV
-        shell: pwsh
-        run: |
-          $env:PYTHONIOENCODING = "utf-8"
-          python -u probe/webdav.py
+      - run: python -X utf8 -u probe/webdav.py windows
+  rclone:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install copyparty
+      - run: choco install winfsp rclone -y --no-progress
+      - run: python -X utf8 -u probe/webdav.py rclone

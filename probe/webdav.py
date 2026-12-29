@@ -12,7 +12,7 @@ for sub in ("sizes", "nosniff", "scan"):
         (data / sub / name).write_bytes(body)
 
 log = []
-srv = subprocess.Popen([sys.executable, "-u", "-m", "copyparty", "-p", "3923", "-v", f"{data}::r", "--no-ansi" if False else "-nw"],
+srv = subprocess.Popen([sys.executable, "-u", "-m", "copyparty", "-p", "3923", "-v", f"{data}::r", "--no-dedup" if False else "-nw"],
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                        env={**os.environ, "NO_COLOR": "1", "PYTHONIOENCODING": "utf-8"})
 threading.Thread(target=lambda: [log.append(x.rstrip()) for x in srv.stdout], daemon=True).start()
@@ -30,8 +30,18 @@ def phase(title):
 
 
 print("\n".join("  start: " + x[:150] for x in log[-6:])); log.clear()
-for cmd in ("sc.exe config webclient start= demand", "net start webclient", r"net use W: http://127.0.0.1:3923/"):
+if sys.argv[1] == "windows":
+    cmds = ("sc.exe config webclient start= demand", "net start webclient", r"net use W: http://127.0.0.1:3923/")
+else:
+    cmds = ("rclone config create party webdav url=http://127.0.0.1:3923 vendor=owncloud pacer_min_sleep=0.01ms",)
+for cmd in cmds:
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=90); print(cmd, "->", p.returncode, (p.stdout + p.stderr).strip()[-200:])
+if sys.argv[1] != "windows":
+    subprocess.Popen("rclone mount --vfs-cache-mode writes --dir-cache-time 5s party: W:")
+    for _ in range(30):
+        time.sleep(1)
+        if os.path.exists("W:/"):
+            break
 ff.show_cloud_details()
 root = Path("W:/")
 print(os.listdir(root))
