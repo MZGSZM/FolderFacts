@@ -6,32 +6,16 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-2022, windows-11-arm]
+    runs-on: windows-11-arm
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.14"
-      - name: Small files
+          python-version: "3.13"
+      - run: pip install copyparty
+      - name: WebDAV
         shell: pwsh
         run: |
-          $drives = @()
-          foreach ($pair in @("exfat:X", "fat32:Y")) {
-            $fs, $letter = $pair.Split(":")
-            @"
-          create vdisk file="$env:RUNNER_TEMP\$fs.vhdx" maximum=300 type=expandable
-          attach vdisk
-          create partition primary
-          format fs=$fs quick
-          assign letter=$letter
-          "@ | Set-Content "$env:RUNNER_TEMP\dp.txt"
-            diskpart /s "$env:RUNNER_TEMP\dp.txt" | Select-Object -Last 3
-            if (Test-Path "${letter}:\") { $drives += $letter }
-          }
           $env:PYTHONIOENCODING = "utf-8"
-          python -u probe/small_files.py "$env:USERPROFILE\probe" @drives
+          python -u probe/webdav.py
