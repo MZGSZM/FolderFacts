@@ -1,0 +1,7 @@
+__pycache__/
+/dist/
+*.part
+*_report.md
+*_report.json
+folder_report_*
+*.map.json

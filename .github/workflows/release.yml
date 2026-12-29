@@ -1,0 +1,123 @@
+name: Release
+
+# Run by hand, after publishing a release on GitHub. The steps are in README.md under
+# "Making a release". It never creates the tag or the release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release, like v1.2.0. Leave this empty if you picked the tag above.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash         # with this spelled out, a failure inside a pipe stops the step too
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    name: Check, stamp and attach
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TYPED_TAG: ${{ inputs.tag }}
+      SCRIPT: folder-facts.py
+    steps:
+      # TAG is v1.2.0-rc1, VERSION is 1.2.0-rc1, BASE is 1.2.0.
+      - name: Work out the version
+        run: |
+          tag=$TYPED_TAG
+          if [ -z "$tag" ]; then
+            if [ "$GITHUB_REF_TYPE" != tag ]; then
+              printf '::error::This ran on the branch %s. Pick the tag under "Use workflow from", or type it in the box.\n' "$GITHUB_REF_NAME"
+              exit 1
+            fi
+            tag=$GITHUB_REF_NAME
+          fi
+          if ! [[ $tag =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            printf '::error::That is not a version tag. It has to look like v1.2.0, or v1.2.0-rc1 for a pre-release.\n'
+            exit 1
+          fi
+          version=${tag#v}
+          {
+            printf 'TAG=%s\n' "$tag"
+            printf 'VERSION=%s\n' "$version"
+            printf 'BASE=%s\n' "${version%%-*}"
+            printf 'PROJECT=%s\n' "${GITHUB_REPOSITORY#*/}"
+          } >> "$GITHUB_ENV"
+
+      - name: Check the release on GitHub
+        run: |
+          if ! state=$(gh release view "$TAG" --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"'); then
+            printf '::error::There is no release for %s yet. Go to Releases, draft one with that tag, and publish it.\n' "$TAG"
+            exit 1
+          fi
+          read -r draft prerelease <<< "$state"
+          if [ "$draft" = true ]; then
+            printf '::error::The release for %s is still a draft. Publish it first.\n' "$TAG"
+            exit 1
+          fi
+          expected=false
+          if [[ $VERSION = *-* ]]; then
+            expected=true
+          fi
+          if [ "$prerelease" != "$expected" ]; then
+            printf '::error::"Set as a pre-release" has to be %s for %s. Edit the release and change the box.\n' \
+              "$([ "$expected" = true ] && printf ticked || printf unticked)" "$TAG"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Check the version in the code
+        run: |
+          code=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$SCRIPT")
+          if [ "$code" != "$BASE" ]; then
+            printf '::error::%s says version %s, but %s needs %s. Fix the VERSION line on main, then delete the release and its tag and make them again.\n' \
+              "$SCRIPT" "${code:-nothing}" "$TAG" "$BASE"
+            exit 1
+          fi
+
+      - name: Get the title and notes from CHANGELOG.md
+        run: |
+          for part in title notes; do
+            if ! bash tools/release_notes.sh "$part" "$TAG" "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/$part.md" 2> "$RUNNER_TEMP/problem"; then
+              printf '::error::%s\n' "$(cat "$RUNNER_TEMP/problem")"
+              exit 1
+            fi
+          done
+
+      - name: Run the tests
+        run: python3 -m unittest discover -s tests
+
+      - name: Stamp the version and pack the files
+        run: |
+          folder="$PROJECT-$VERSION"
+          mkdir -p "dist/$folder"
+          sed "s/^VERSION = \".*\"\$/VERSION = \"$VERSION\"/" "$SCRIPT" > "dist/$SCRIPT"
+          chmod +x "dist/$SCRIPT"
+          stamped=$(python3 "dist/$SCRIPT" --version)
+          if [ "$stamped" != "$SCRIPT $VERSION" ]; then
+            printf '::error::Stamping failed. The script says "%s" and should say "%s %s".\n' "$stamped" "$SCRIPT" "$VERSION"
+            exit 1
+          fi
+          cp "dist/$SCRIPT" README.md CHANGELOG.md LICENSE "dist/$folder/"
+          cd dist
+          zip -r -X "$folder.zip" "$folder"
+
+      - name: Attach the files and write the notes
+        run: |
+          gh release upload "$TAG" "dist/$SCRIPT" "dist/$PROJECT-$VERSION.zip" --clobber
+          gh release edit "$TAG" --title "$(cat "$RUNNER_TEMP/title.md")" --notes-file "$RUNNER_TEMP/notes.md"
