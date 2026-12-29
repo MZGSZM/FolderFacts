@@ -6,7 +6,7 @@ A single Python script that describes a folder's layout, sizes, dates and file t
 
 * Python 3.8 or newer. It only uses the standard library, so there's no pip install step.
 
-I mostly use Windows, where you can install Python from python.org. For servers I lean towards Debian, so it's `sudo apt install python3` in my case. Yours could be `sudo dnf install python3`, or whichever package manager your system uses.
+I mostly use Windows, where you can install Python from python.org. On Linux it could be `sudo apt install python3`, `sudo dnf install python3`, or whichever package manager your system uses.
 
 ## Install
 
