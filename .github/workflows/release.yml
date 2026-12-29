@@ -30,7 +30,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TYPED_TAG: ${{ inputs.tag }}
-      SCRIPT: folder-facts.py
+      SCRIPT: folder_facts.py
     steps:
       # TAG is v1.2.0-rc1, VERSION is 1.2.0-rc1, BASE is 1.2.0.
       - name: Work out the version

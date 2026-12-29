@@ -49,6 +49,10 @@ class Encoding(unittest.TestCase):
         self.check(b"\xe9\x8f\xff\xfe\x90\x81\xc3", None)
         self.check("Menü für heute: Suppe, Brot\n".encode("cp1252"), None, ext=False)
 
+    def test_small_numbers_are_not_utf16(self):
+        self.check(b"".join(bytes([i % 30, 0]) for i in range(200)), None)
+        self.check(b"".join(bytes([0, i % 30]) for i in range(200)), None)
+
     def test_zero_padded(self):
         self.check(b"some readable text" + b"\0" * 500, "utf-8 (zero-padded)")
 

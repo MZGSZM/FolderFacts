@@ -1,4 +1,5 @@
 import os
+import subprocess
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -46,8 +47,63 @@ class CloudFiles(FolderTest):
         full.assert_not_called()
         self.assertIn("a.jpg  (4.9 KB, cloud-only, not downloaded", r.tree)
         self.assertEqual(r.summary["cloud_only_files"], {"count": 2, "bytes": 10000})
-        self.assertEqual(r.summary["disk_size"], 0)
         self.assertEqual(r.summary["extension_mismatches_count"], 0)
+
+
+@unittest.skipUnless(os.name == "nt", "only Windows can make these")
+class RealOnlineOnlyFiles(FolderTest):
+    def setUp(self):
+        super().setUp()
+        from online_only_files import make_online_only
+        self.write("here.txt", "this one is on the computer\n")
+        self.addCleanup(make_online_only(self.folder, {"photo.jpg": 123456, "notes.txt": 3817, "more": None}))
+
+    def test_these_really_are_online_only(self):
+        """If this fails the tests below prove nothing."""
+        with self.assertRaises(OSError):
+            (self.folder / "notes.txt").read_bytes()
+
+    def check_left_alone(self, label):
+        with mock.patch.object(script.Scanner, "read_ends", side_effect=script.Scanner.read_ends) as read:
+            r = self.scan("--hash", "--json-keys", "--csv-headers")
+        self.assertEqual([os.path.basename(c.args[0]) if hasattr(c, "args") else os.path.basename(c[0][0])
+                          for c in read.call_args_list], ["here.txt"])
+        self.assertIn(f"notes.txt  (3.7 KB, {label}", r.tree)
+        self.assertIn(f"photo.jpg  (120.6 KB, 0 B on disk, {label}", r.tree)
+        self.assertIn("here.txt  (28 B, 1 line", r.tree)
+        self.assertNotIn("error", r.node("notes.txt"))
+        self.assertEqual(r.summary["disk_size"], 28)
+        self.assertEqual(r.node("more")["type"], "dir")
+        self.assertIn("| On disk |", r.md)
+
+    def test_left_alone(self):
+        self.check_left_alone("cloud-only, not downloaded")
+
+    def test_left_alone_without_any_marks(self):
+        """A file with nothing on disk stays closed, even if nothing says it's online-only."""
+        with mock.patch.object(script, "is_cloud_only", return_value=False):
+            self.check_left_alone("nothing on disk, not opened")
+
+    def test_left_alone_when_ignored_or_too_deep(self):
+        for args in (("--max-depth", "0"), ("--ignore", "*.txt")):
+            self.assertEqual(self.scan(*args).status, 0)
+
+
+class SizeOnDisk(FolderTest):
+    def test_column_is_left_out_when_it_says_nothing(self):
+        self.write("a.bin", b"\1" * 5000)
+        with mock.patch.object(script, "disk_size", side_effect=lambda st, path: st.st_size):
+            r = self.scan()
+        self.assertNotIn("on disk", r.md.lower())
+        self.assertEqual(r.summary["disk_size"], 5000)
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_compressed_file(self):
+        path = self.write("log.txt", "the same line over and over\n" * 20000)
+        subprocess.run(["compact", "/c", str(path)], check=True, stdout=subprocess.DEVNULL)
+        r = self.scan()
+        self.assertLess(r.summary["disk_size"], r.summary["total_size_bytes"] / 2)
+        self.assertIn(" on disk, 20,000 lines", r.tree)
 
 
 class DrivesWithoutBlocks(FolderTest):

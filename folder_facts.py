@@ -18,10 +18,10 @@ None of it is written to the report. Content only shows up if you ask for it wit
 --csv-headers, --json-keys or --outline. Use --anonymize to hide names too.
 
 Usage:
-  python3 folder-facts.py /path/to/folder
-  python3 folder-facts.py . --anonymize --save-map
-  python3 folder-facts.py . --compare old_report.json
-  python3 folder-facts.py --help
+  python3 folder_facts.py /path/to/folder
+  python3 folder_facts.py . --anonymize --save-map
+  python3 folder_facts.py . --compare old_report.json
+  python3 folder_facts.py --help
 
 Python 3.8 or newer, standard library only.
 """
@@ -30,6 +30,7 @@ import argparse
 import csv
 import datetime as dt
 import fnmatch
+import functools
 import hashlib
 import io
 import itertools
@@ -49,8 +50,8 @@ from pathlib import Path
 
 VERSION = "1.0.0"
 SCHEMA_VERSION = 3          # layout of the JSON report, goes up when that changes
-GENERATOR = "folder-facts.py"
-OLD_NAME = "folder-report.py"   # what the script was called in MZGSZM/scripts
+GENERATOR = "folder_facts.py"
+OLD_NAMES = ("folder-facts.py", "folder-report.py")     # in v1.0.0-rc1, and before that in MZGSZM/scripts
 
 EXIT_FAILED = 1
 EXIT_USAGE = 2              # what argparse uses too
@@ -60,7 +61,8 @@ EXIT_INTERRUPTED = 130
 HEAD_BYTES = 64 * 1024
 TAIL_BYTES = 4 * 1024
 ENTROPY_BYTES = 16 * 1024
-HIGH_ENTROPY = 7.5
+HIGH_ENTROPY_GAP = 0.5       # how far below random bytes still counts as compressed or encrypted
+SMALLEST_SAMPLE = 64         # with fewer bytes than this there's no telling
 TEXT_LINECOUNT_LIMIT = 50 * 1024 * 1024
 JSON_PARSE_LIMIT = 20 * 1024 * 1024
 BLOCK = 1 << 20
@@ -119,7 +121,9 @@ PEM = "PEM certificate or key"
 PRIVATE_KEY = "private key"
 POSTSCRIPT = "PostScript"
 ZEROS = "zero-filled"
+ICON = "icon"
 CLOUD_ONLY = "cloud-only, not downloaded"
+NOT_ON_DISK = "nothing on disk, not opened"
 UNRECOGNIZED = {"text", "binary", "high-entropy binary", ZEROS}
 
 # Matched against the first bytes.
@@ -242,6 +246,8 @@ LONGEST_RUN_GAP = 1800      # snapshots further apart than this are never the sa
 
 # ---------------------------------------------------------------- Windows and cloud storage
 JUNCTION_TAG = 0xA0000003
+DEDUP_TAG = 0x80000013
+EXPOSE_PLACEHOLDERS = 2
 CLOUD_ATTRIBUTES = 0x1000 | 0x40000 | 0x400000      # offline, recall on open, recall on data access
 MACOS_DATALESS = 0x40000000                         # the same thing for iCloud
 
@@ -389,6 +395,23 @@ def entropy(sample):
     return -sum((c / n) * math.log2(c / n) for c in Counter(sample).values())
 
 
+@functools.lru_cache(maxsize=None)
+def random_entropy(n):
+    """The entropy n random bytes have on average. A short sample can't get near 8 bits per byte."""
+    rate = n / 256
+    chance, total = math.exp(-rate), 0.0
+    for times in range(1, int(rate + 12 * math.sqrt(rate)) + 20):
+        chance *= rate / times          # that a byte value shows up exactly this many times
+        total += chance * times * math.log2(times)
+    return math.log2(n) - total / rate
+
+
+def looks_random(size, score):
+    """True if a file of this size with this entropy is probably compressed or encrypted."""
+    n = min(size, ENTROPY_BYTES)
+    return n >= SMALLEST_SAMPLE and score >= random_entropy(n) - HIGH_ENTROPY_GAP
+
+
 def utf8_ok(b, partial):
     try:
         b.decode("utf-8")
@@ -431,9 +454,10 @@ def text_encoding(head, tail, partial, text_ext=False):
     if b"\0" in head:
         if len(head) >= 64:
             ev, od = head[0::2], head[1::2]
-            if od.count(0) > 0.9 * len(od) and ev.count(0) < 0.1 * len(ev):
+            # Small numbers in a binary file have the same pattern, but text has no control characters.
+            if od.count(0) > 0.9 * len(od) and control_ratio(ev) < 0.01:
                 return "utf-16le"
-            if ev.count(0) > 0.9 * len(ev) and od.count(0) < 0.1 * len(od):
+            if ev.count(0) > 0.9 * len(ev) and control_ratio(od) < 0.01:
                 return "utf-16be"
         stripped = head.rstrip(b"\0")
         if (stripped and b"\0" not in stripped and not (partial and tail.strip(b"\0"))
@@ -486,6 +510,8 @@ def magic_kind(h, ext, is_text):
         return "BMP image"
     if ext == ".pdf" and b"%PDF" in h[:1024]:
         return PDF
+    if ext in (".ico", ".cur") and h[:4] in (b"\0\0\1\0", b"\0\0\2\0"):
+        return ICON
     return None
 
 
@@ -502,9 +528,24 @@ def holds_wrong_content(ext, kind):
     return False
 
 
+def webp_dims(h):
+    """WebP keeps its size in one of three places, depending on how it was saved."""
+    if h[12:16] == b"VP8 " and h[23:26] == b"\x9d\x01\x2a":
+        w, hh = struct.unpack("<HH", h[26:30])
+        return w & 0x3FFF, hh & 0x3FFF
+    if h[12:16] == b"VP8L" and h[20:21] == b"\x2f":
+        bits = struct.unpack("<I", h[21:25])[0]
+        return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
+    if h[12:16] == b"VP8X" and len(h) >= 30:
+        return int.from_bytes(h[24:27], "little") + 1, int.from_bytes(h[27:30], "little") + 1
+    return None
+
+
 def image_dims(h, kind):
     """Width and height from the image header. EXIF and pixel data are never parsed."""
     try:
+        if kind == "WebP image":
+            return webp_dims(h)
         if kind == "PNG image" and h[12:16] == b"IHDR":
             return struct.unpack(">II", h[16:24])
         if kind == "GIF image":
@@ -856,6 +897,55 @@ def is_cloud_only(st):
                 or getattr(st, "st_flags", 0) & MACOS_DATALESS)
 
 
+@functools.lru_cache(maxsize=None)
+def windows_disk_size_call():
+    import ctypes                   # not every Python on other systems has this
+    from ctypes import wintypes
+    call = ctypes.WinDLL("kernel32", use_last_error=True).GetCompressedFileSizeW
+    call.argtypes, call.restype = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD
+    return ctypes, call
+
+
+def windows_disk_size(path, size):
+    """What a file takes up on disk, straight from Windows. Asking doesn't download online-only files."""
+    ctypes, call = windows_disk_size_call()
+    high = ctypes.c_ulong(0)
+    ctypes.set_last_error(0)
+    low = call(path, ctypes.byref(high))
+    if low == 0xFFFFFFFF and ctypes.get_last_error():
+        return size
+    return (high.value << 32) + low
+
+
+def disk_size(st, path):
+    blocks = getattr(st, "st_blocks", None)
+    return windows_disk_size(path, st.st_size) if blocks is None else blocks * 512
+
+
+def is_absent(e, st, disk):
+    """True for a Windows file with nothing on disk, so there's nothing here to read.
+
+    A second check next to is_cloud_only(), in case a sync program marks its files another way.
+    Files that Windows Server deduplicated look the same, but those are all there.
+    """
+    return (not hasattr(st, "st_blocks") and st.st_size > 0 and disk == 0
+            and getattr(e.stat(follow_symlinks=False), "st_reparse_tag", 0) != DEDUP_TAG)
+
+
+def show_cloud_details():
+    """Ask Windows to show this script everything that marks a file as online-only.
+
+    By default it hides some of that from programs that aren't part of Windows, like Python.
+    """
+    if os.name != "nt":
+        return
+    import ctypes
+    try:
+        ctypes.WinDLL("ntdll").RtlSetProcessPlaceholderCompatibilityMode(ctypes.c_byte(EXPOSE_PLACEHOLDERS))
+    except (AttributeError, OSError):
+        pass                        # Windows from before 2018
+
+
 def file_stat(e):
     st = e.stat(follow_symlinks=False)
     if os.name == "nt" and not is_cloud_only(st):
@@ -869,7 +959,7 @@ def file_stat(e):
 def is_own_report(name, head):
     """True for files an earlier run wrote, so a second scan of the same folder doesn't include them."""
     def signed(part):
-        return any(script.encode() in part for script in (GENERATOR, OLD_NAME))
+        return any(script.encode() in part for script in (GENERATOR,) + OLD_NAMES)
 
     if name.endswith(".md"):
         return head.startswith(b"# Folder Report: ") and signed(head[:2048])
@@ -937,18 +1027,15 @@ class Scanner:
             return "hidden"
         return None
 
-    def disk_use(self, st, inodes):
-        """Bytes a file takes up on disk, and whether an earlier hard link already counted for them.
-
-        Windows doesn't report blocks to Python, so there it's the file size.
-        """
-        blocks = getattr(st, "st_blocks", None)
-        disk = 0 if is_cloud_only(st) else st.st_size if blocks is None else blocks * 512
-        if st.st_nlink > 1:
-            if (st.st_dev, st.st_ino) in inodes:
-                return disk, True
-            inodes.add((st.st_dev, st.st_ino))
-        return disk, False
+    @staticmethod
+    def already_counted(st, inodes):
+        """True if this is another name for a file that was counted before."""
+        if st.st_nlink <= 1:
+            return False
+        inode = (st.st_dev, st.st_ino)
+        seen = inode in inodes
+        inodes.add(inode)
+        return seen
 
     # ---- parts that are counted but not listed
     def measure(self, e, parents, inodes, inside_scan=False, on_name=None):
@@ -983,10 +1070,9 @@ class Scanner:
                 except OSError:
                     self.skipped["unreadable files"] += 1
                     continue
-                disk, counted = self.disk_use(st, inodes)
                 total.files += 1
                 total.size += st.st_size
-                total.disk += 0 if counted else disk
+                total.disk += 0 if self.already_counted(st, inodes) else disk_size(st, entry.path)
                 if iso_date(st.st_mtime):
                     total.newest = max(total.newest, st.st_mtime)
                 self.progress()
@@ -1126,8 +1212,11 @@ class Scanner:
             rec["exec"] = True
 
         head = tail = b""
+        rec["_disk"] = disk_size(st, e.path)
         if is_cloud_only(st):
             rec["kind"] = CLOUD_ONLY
+        elif is_absent(e, st, rec["_disk"]):
+            rec["kind"] = NOT_ON_DISK
         elif size:
             try:
                 head, tail = self.read_ends(e.path, size)
@@ -1137,9 +1226,8 @@ class Scanner:
         if is_own_report(e.name, head):
             return None
 
-        rec["_disk"], counted = self.disk_use(st, self.inodes)
-        rec["_counts_for"] = 0 if counted else rec["_disk"]
-        rec["_linked"] = counted
+        rec["_linked"] = self.already_counted(st, self.inodes)
+        rec["_counts_for"] = 0 if rec["_linked"] else rec["_disk"]
         if st.st_nlink > 1:
             rec["hardlinks"] = st.st_nlink
             rec["_inode"] = (st.st_dev, st.st_ino)
@@ -1176,7 +1264,7 @@ class Scanner:
         elif SENSITIVE_RE.search(real_name):
             self.sensitive.append({"path": rec["_path"], "why": "name"})
         kind = rec.get("kind")
-        if kind and kind not in ("empty", CLOUD_ONLY) and not real_name.startswith("._") \
+        if kind and kind not in ("empty", CLOUD_ONLY, NOT_ON_DISK) and not real_name.startswith("._") \
                 and holds_wrong_content(ext, kind):
             self.mismatches.append({"path": rec["_path"], "ext": rec["ext"], "kind": kind})
 
@@ -1216,7 +1304,7 @@ class Scanner:
                 kind = ZEROS
             elif enc:
                 kind = "text"
-            elif sample >= HIGH_ENTROPY:
+            elif looks_random(rec["size"], sample):
                 kind = "high-entropy binary"
             else:
                 kind = "binary"
@@ -1488,7 +1576,7 @@ def build_summary(sc, tree, args):
                                              for p in sc.empty_dirs).most_common(25)),
         "empty_dirs_count": len(sc.empty_dirs),
         "executable_files": None if all_exec else sum(1 for f in files if f.get("exec")),
-        "high_entropy_files": sum(1 for f in files if f.get("entropy", 0) >= HIGH_ENTROPY),
+        "high_entropy_files": sum(1 for f in files if "entropy" in f and looks_random(f["size"], f["entropy"])),
         "cloud_only_files": count_and_size(files, lambda f: f.get("kind")).get(CLOUD_ONLY),
         "extension_mismatches_count": len(sc.mismatches),
         "extension_mismatch_kinds": [{"ext": e, "kind": k, "count": n} for (e, k), n in mismatch_kinds.most_common()],
@@ -1920,12 +2008,13 @@ def md_changes(c):
     return out + [""]
 
 
-def md_extras(s, opt_ins):
+def md_extras(s, opt_ins, anonymized):
     if not opt_ins:
         return []
     out = ["## Opted-in extras",
            f"Included because you asked for: {', '.join(opt_ins)}. "
-           "These are the only parts of this report copied from inside files.", ""]
+           "These are the only parts of this report copied from inside files."
+           + (" `--anonymize` doesn't change them." if anonymized else ""), ""]
     if not s["opt_in_details"]:
         out.append("_No matching files found._")
     for d in s["opt_in_details"][:200]:
@@ -1963,6 +2052,8 @@ def md_skipped(s):
 
 def to_markdown(doc, args, disk_known):
     meta, s, tree = doc["meta"], doc["summary"], doc["tree"]
+    # Often every file on Windows takes up exactly its own size, and then the numbers say nothing.
+    disk_known = disk_known and s["disk_size"] != s["total_size_bytes"]
     title = code(meta["root_label"])
     extra = f" (except opted-in extras: {', '.join(meta['opt_ins'])})" if meta["opt_ins"] else ""
     hidden = "Names anonymized. " if meta["anonymized"] else ""
@@ -1973,7 +2064,7 @@ def to_markdown(doc, args, disk_known):
     out += md_changes(doc.get("changes"))
     out += md_space(s, disk_known) + md_types(s) + md_snapshots(s)
     out += md_files(s, disk_known, args.hash) + md_flags(s)
-    out += md_extras(s, meta["opt_ins"]) + md_skipped(s)
+    out += md_extras(s, meta["opt_ins"], meta["anonymized"]) + md_skipped(s)
 
     size = size_text(tree["total_size"], tree.get("disk_size"))
     lines = [f"{tree['name']}/  ({size}, {plural(tree['file_count'], 'file')})"]
@@ -2176,6 +2267,7 @@ def run(args):
 
     if not args.quiet:
         print(f"Scanning {root} ...", file=sys.stderr)
+    show_cloud_details()
     sc = Scanner(args)
     label = "ROOT" if args.anonymize else clean_name(root.name or str(root))
     tree = sc.scan_dir(str(root), label)

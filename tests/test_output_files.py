@@ -79,14 +79,15 @@ class OutputFiles(FolderTest):
         name = script.output_base(script.parse_args([]), root)
         self.assertRegex(name, r"^(root|[A-Z])_report$")
 
-    def test_reports_with_the_old_script_name_are_recognized(self):
+    def test_reports_with_an_old_script_name_are_recognized(self):
         self.write("a.txt")
         self.out = self.folder
-        self.scan("--anonymize", "--save-map", name="old")
-        for ext in ("md", "json", "map.json"):
-            path = self.folder / f"old.{ext}"
-            text = path.read_text(encoding="utf-8").replace(script.GENERATOR, script.OLD_NAME)
-            path.write_text(text, encoding="utf-8")
+        for i, old_name in enumerate(script.OLD_NAMES):
+            self.scan("--anonymize", "--save-map", name=f"old{i}")
+            for ext in ("md", "json", "map.json"):
+                path = self.folder / f"old{i}.{ext}"
+                text = path.read_text(encoding="utf-8").replace(script.GENERATOR, old_name)
+                path.write_text(text, encoding="utf-8")
         r = self.scan(name="new")
         self.assertEqual([c["name"] for c in r.doc["tree"]["children"]], ["a.txt"])
 
@@ -107,7 +108,7 @@ class Version(FolderTest):
         """The release workflow reads and stamps this line."""
         source = Path(script.__file__).read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'^VERSION = "(.+)"$', source, flags=re.M), [script.VERSION])
-        self.assertEqual(self.run_script("--version"), (0, f"folder-facts.py {script.VERSION}\n"))
+        self.assertEqual(self.run_script("--version"), (0, f"folder_facts.py {script.VERSION}\n"))
 
 
 if __name__ == "__main__":

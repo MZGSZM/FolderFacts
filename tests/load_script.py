@@ -1,20 +1,18 @@
-"""Loads folder-facts.py, since a name with a dash can't be imported the usual way, and
-gives the tests a folder to fill, scan and check."""
+"""Loads folder_facts.py from the folder above, and gives the tests a folder to fill, scan and check."""
 
 import contextlib
-import importlib.util
 import io
 import json
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / "folder-facts.py"
-_spec = importlib.util.spec_from_file_location("folder_facts", SCRIPT)
-script = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(script)
+SCRIPT = Path(__file__).resolve().parent.parent / "folder_facts.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import folder_facts as script  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x20" + b"\0" * 20
 

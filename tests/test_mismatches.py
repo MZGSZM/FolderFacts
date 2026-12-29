@@ -1,6 +1,7 @@
 import os
 import struct
 import unittest
+import zlib
 
 from load_script import PNG, FolderTest, script
 
@@ -9,6 +10,9 @@ ZIP = b"PK\x05\x06" + b"\0" * 18
 OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 600
 TS_VIDEO = (b"\x47\x40\x00\x10" + b"\xab\x00" * 92) * 5
 WEBP = b"RIFF\x00\x10\x00\x00WEBPVP8 " + b"\x01\x00" * 50
+WEBP_LOSSY = "524946464ca50000574542505650382040a50000f0e0009d012a2c01c8003e51"
+WEBP_LOSSLESS = "5249464668bf0200574542505650384c5bbf02002f2bc131005008000061dbb6"
+WEBP_EXTENDED = "5249464674a5000057454250565038580a000000100000002b0100c70000414c"
 
 
 class Mismatches(FolderTest):
@@ -49,8 +53,31 @@ class Mismatches(FolderTest):
 
 
 class ImageSize(unittest.TestCase):
-    def test_dimensions(self):
+    def test_png(self):
         self.assertEqual(script.image_dims(PNG, "PNG image"), (16, 32))
+
+    def test_webp(self):
+        """The first bytes of three 300x200 images that Pillow saved."""
+        for name, head in (("lossy", WEBP_LOSSY), ("lossless", WEBP_LOSSLESS), ("transparent", WEBP_EXTENDED)):
+            self.assertEqual(script.image_dims(bytes.fromhex(head), "WebP image"), (300, 200), name)
+        self.assertIsNone(script.image_dims(WEBP, "WebP image"))
+
+
+class Kinds(FolderTest):
+    def test_icon(self):
+        self.write("favicon.ico", b"\0\0\1\0\1\0\x10\x10\0\0\1\0\x20\0" + b"\0\7" * 600)
+        self.assertEqual(self.scan().node("favicon.ico")["kind"], "icon")
+
+    def test_small_compressed_files(self):
+        for size in (100, 200, 400, 900):
+            self.write(f"{size}", zlib.compress(os.urandom(size).hex().encode()))
+        self.write("table", struct.pack("<60I", *range(1000, 1060)))
+        self.write("tiny", os.urandom(20))
+        r = self.scan()
+        for size in (100, 200, 400, 900):
+            self.assertEqual(r.node(f"{size}")["kind"], "high-entropy binary", size)
+        self.assertEqual(r.node("table")["kind"], "binary")
+        self.assertEqual(r.node("tiny")["kind"], "binary")
 
 
 if __name__ == "__main__":

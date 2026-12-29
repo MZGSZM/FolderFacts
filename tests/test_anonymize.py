@@ -71,6 +71,13 @@ class Anonymize(FolderTest):
         self.assertEqual(self.scan("--save-map").status, 2)
 
 
+class Extras(FolderTest):
+    def test_the_report_says_extras_are_not_anonymized(self):
+        self.write("a.py", "def zebulon(): pass\n")
+        self.assertIn("`--anonymize` doesn't change them", self.scan("--anonymize", "--outline").md)
+        self.assertNotIn("doesn't change them", self.scan("--outline").md)
+
+
 class Extensions(unittest.TestCase):
     def test_every_extension_that_is_kept_is_a_plain_one(self):
         for ext in script.SAFE_EXTS:

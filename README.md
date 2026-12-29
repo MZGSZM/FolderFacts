@@ -10,16 +10,16 @@ I mostly use Windows, where you can install Python from python.org. On Linux it 
 
 ## Install
 
-1. Download the script: `curl -LO https://github.com/MZGSZM/FolderFacts/releases/latest/download/folder-facts.py`
-2. Make it executable: `chmod +x folder-facts.py`
-3. Move it to a folder on your PATH: `mv folder-facts.py ~/.local/bin/`. It could be `~/bin` on your system, you'll have to check with `echo "$PATH"`.
-4. Check that it runs: `folder-facts.py --version`
+1. Download the script: `curl -LO https://github.com/MZGSZM/FolderFacts/releases/latest/download/folder_facts.py`
+2. Make it executable: `chmod +x folder_facts.py`
+3. Move it to a folder on your PATH: `mv folder_facts.py ~/.local/bin/`. It could be `~/bin` on your system, you'll have to check with `echo "$PATH"`.
+4. Check that it runs: `folder_facts.py --version`
 
-Now you can run it from any folder. On Windows, skip steps 2 and 3, and use `python folder-facts.py` from the folder you downloaded it to.
+Now you can run it from any folder. On Windows, skip steps 2 and 3, and use `python folder_facts.py` from the folder you downloaded it to.
 
 ## Using it
 
-1. Run it against a folder: `folder-facts.py /path/to/folder`. Without a path it scans the folder you're in.
+1. Run it against a folder: `folder_facts.py /path/to/folder`. Without a path it scans the folder you're in.
 2. Open `<folder>_report.md` in whichever editor or viewer you prefer.
 3. Give `<folder>_report.json` to the AI model or program that needs it, or the Markdown one if it's a person.
 
@@ -32,25 +32,25 @@ A report from an earlier run gets replaced. Any other file with the same name is
 Find out how much of a backup folder is truly duplicated:
 
 ```
-folder-facts.py /mnt/backups --hash
+folder_facts.py /mnt/backups --hash
 ```
 
 A quick Markdown-only look at the top few levels of a big drive:
 
 ```
-folder-facts.py /mnt/data --max-depth 3 --format md
+folder_facts.py /mnt/data --max-depth 3 --format md
 ```
 
 See what changed since the last report:
 
 ```
-folder-facts.py /mnt/data --compare data_report.json -o data_today
+folder_facts.py /mnt/data --compare data_report.json -o data_today
 ```
 
 Hide the names, and keep a private map so you can translate the AI's answers back. DO NOT SHARE THE `.map.json` FILE THIS WRITES, since it turns every placeholder back into a real name:
 
 ```
-folder-facts.py ~/Documents --anonymize --save-map
+folder_facts.py ~/Documents --anonymize --save-map
 ```
 
 ## What it reads, and what it writes
@@ -64,7 +64,7 @@ A name and a size can't tell you that a `.txt` file is really a PNG, or that a 1
 * The file list inside ZIP files, to count entries
 * With `--hash`, whole files that have the same size, beginning and end
 
-None of it is written to the report, and nothing is ever sent anywhere. Files that only exist in OneDrive or iCloud aren't opened at all, since that would download them.
+None of it is written to the report, and nothing is ever sent anywhere. Files that only exist in OneDrive or iCloud aren't opened at all, since that would download them. On Windows that goes for any file that takes up no space on disk.
 
 Both versions of the report contain:
 
@@ -72,7 +72,7 @@ Both versions of the report contain:
 * Space on disk, where it's different enough from the size to matter
 * File kind, detected from the content: PNG, JPEG, ZIP, SQLite, Windows executable, private key, gzip and so on. Anything unrecognized is labelled zero-filled, high-entropy (compressed or encrypted) or plain binary.
 * For text: encoding, line endings and line count
-* Image width and height. EXIF data is never parsed.
+* Width and height of PNG, JPEG, GIF, WebP and BMP images. EXIF data is never parsed.
 * ZIP entry count. Names inside the ZIP are not reported.
 * JSON type and number of keys or items. Keys and values stay out.
 * CSV row and column counts
@@ -149,11 +149,13 @@ It exits with 0 when the report was written, 1 when the folder can't be read or 
 
 Sizes, dates and file kinds are not hidden. If those are sensitive for you, this isn't the right tool.
 
+The opt-in extras aren't hidden either. The function names from `--outline` can be enough to recognize a file, so leave `--csv-headers`, `--json-keys` and `--outline` out if nobody should know what the files are.
+
 The `.map.json` file is there so you can read the AI's answer and know which `file_0042.dat` it means. On Linux and macOS only your user can read it, and the script refuses to overwrite one.
 
 ## Comparing
 
-`--compare` works by path, so run it on the same folder with the same options as the older report. If the options were different, the report says so. It can also read reports from `folder-report.py`, which is what this was called when it lived in `MZGSZM/scripts`.
+`--compare` works by path, so run it on the same folder with the same options as the older report. If the options were different, the report says so. It can also read reports from before the script got its current name, when it was `folder-facts.py` and `folder-report.py`.
 
 * A file counts as changed when its size or modification date is different. Reports only hold the date, so an edit on the same day that keeps the size is missed.
 * Folded folders are compared as a whole, since a report doesn't list the files in them. Use `--no-collapse` for both reports if you want every file compared.
@@ -163,7 +165,8 @@ The `.map.json` file is there so you can read the AI's answer and know which `fi
 
 * Repeated copies without `--hash` are grouped by name and size only. Two files can match on both and still differ inside. Use `--hash` to confirm.
 * Hard links count toward a folder's size every time they show up, but only once toward space on disk, in the first folder they're found in.
-* Windows doesn't tell Python how much space a file takes on disk, so sparse and compressed files show their full size there. Btrfs compression and reflinks don't show up either.
+* On Windows, space on disk isn't rounded up like Explorer's "Size on disk" is, so for most files it's the same as the size. The report leaves it out when it's the same for everything.
+* Btrfs compression and reflinks don't show up in the space on disk.
 * Symlinks and Windows junctions are listed but not followed.
 * Folders more than 100 levels deep are counted but not listed.
 * Snapshot detection only recognizes date-style names: `YYYYMMDD`, `YYYYMMDD-HHMMSS`, `YYYY-MM-DD` and close variants.
@@ -172,7 +175,7 @@ The `.map.json` file is there so you can read the AI's answer and know which `fi
 
 ## Making a release
 
-1. Set `VERSION` in `folder-facts.py` to the version without a suffix. For both `v1.2.0` and `v1.2.0-rc1` that's `1.2.0`, since the workflow stamps the rest into the released copy.
+1. Set `VERSION` in `folder_facts.py` to the version without a suffix. For both `v1.2.0` and `v1.2.0-rc1` that's `1.2.0`, since the workflow stamps the rest into the released copy.
 2. Add an entry on top of `CHANGELOG.md` with the tag in its header, like `## 2027.10.01 - v1.2.0 - Short description`.
 3. Push both to main: `git push origin main`
 4. On GitHub, go to Releases and draft a new release.
@@ -184,7 +187,7 @@ The `.map.json` file is there so you can read the AI's answer and know which `fi
 10. Pick the tag under "Use workflow from", or leave that on main and type the tag in the box.
 11. Run it.
 
-Now the release has `folder-facts.py`, a zip with the script and its docs, and the title and notes from `CHANGELOG.md`. If something doesn't match, the workflow stops before it touches the release, and the error says what to fix. Running it again on the same tag replaces the files and the notes.
+Now the release has `folder_facts.py`, a zip with the script and its docs, and the title and notes from `CHANGELOG.md`. If something doesn't match, the workflow stops before it touches the release, and the error says what to fix. Running it again on the same tag replaces the files and the notes.
 
 Every candidate gets its own tag and its own entry, `v1.2.0-rc1` and then `v1.2.0-rc2`, and the final `v1.2.0` gets a new entry on top of them. A change you make after a candidate went out goes in a new entry too, since the workflow builds from the tag.
 

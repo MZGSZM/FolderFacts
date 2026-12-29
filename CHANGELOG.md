@@ -2,6 +2,19 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.29 - v1.0.0-rc2 - Script renamed, real disk sizes on Windows, better file kinds, more care with online-only files - Release [here](https://github.com/MZGSZM/FolderFacts/releases/tag/v1.0.0-rc2)
+
+* BREAKING: The script is now `folder_facts.py`, with an underscore. Update any command or scheduled job that runs `folder-facts.py`. Your old reports still work with `--compare`.
+* Added width and height for WebP images.
+* Added icons as a file kind, so `favicon.ico` doesn't show up as plain binary.
+* Added a second check that keeps online-only files closed on Windows. The script never opens a file that takes up no space on disk, no matter how a sync program marks it.
+* Added a note to the report and the README that `--anonymize` doesn't hide what `--csv-headers`, `--json-keys` and `--outline` add.
+* Changed space on disk to the real number on Windows, where it used to repeat the file size. The report leaves it out when it's the same for every file.
+* Fixed small compressed or encrypted files showing up as plain binary.
+* Fixed some binary files being taken for UTF-16 text.
+
+Why: The first test runs on Windows turned most of these up. The new name follows how Python files are usually named, and it's easier to change before the first full release.
+
 ## 2026.12.28 - README corrections
 
 * Fixed the README saying the author runs openSUSE and has `~/bin` on their PATH.
