@@ -98,7 +98,7 @@ class RealOnlineOnlyFiles(FolderTest):
         with mock.patch.object(script.Scanner, "read_ends", side_effect=script.Scanner.read_ends) as read:
             r = self.scan()
         self.assertEqual(read.call_count, 1)                    # here.txt
-        self.assertIn("song.mp3  (4.9 KB, 0 B on disk, cloud-only, not downloaded", r.tree)
+        self.assertIn("song.mp3  (4.9 KB, cloud-only, not downloaded", r.tree)
 
     def test_left_alone_when_ignored_or_too_deep(self):
         for args in (("--max-depth", "0"), ("--ignore", "*.txt")):
