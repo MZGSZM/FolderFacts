@@ -25,17 +25,17 @@ class Names(FolderTest):
         self.make("a|b|c.txt")
         self.assertIn("| `a\\|b\\|c.txt` | 2 B |", self.scan().md)
 
-    def test_name_that_is_not_utf8(self):
-        try:
-            with open(os.path.join(os.fsencode(self.folder), b"caf\xe9.txt"), "wb") as f:
-                f.write(b"x")
-        except OSError:
-            self.skipTest("this system doesn't allow the name")
+    def test_name_that_is_not_valid_unicode(self):
+        if os.name == "nt":         # names are UTF-16 there, so a broken one has half a character pair
+            name, shown = "caf\ud800.txt", "caf\\ud800.txt"
+        else:
+            name, shown = os.fsdecode(b"caf\xe9.txt"), "caf\\xe9.txt"
+        self.make(name)
         r = self.scan("--anonymize", "--save-map")
         self.assertEqual(r.status, 0)
         r = self.scan(name="plain")
         self.assertEqual(r.status, 0)
-        self.assertIn("caf\\xe9.txt", r.md)
+        self.assertIn(shown, r.md)
 
 
 class CleanName(unittest.TestCase):
@@ -46,6 +46,7 @@ class CleanName(unittest.TestCase):
     def test_invisible_and_control_characters_are_spelled_out(self):
         self.assertEqual(script.clean_name("a\x1b[31m\u202etxt.exe"), "a\\x1b[31m\\u202etxt.exe")
         self.assertEqual(script.clean_name("a\U000E0041"), "a\\U000e0041")
+        self.assertEqual(script.clean_name("a\ud800"), "a\\ud800")
 
     def test_code_spans(self):
         self.assertEqual(script.code("a`b"), "``a`b``")
