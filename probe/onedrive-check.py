@@ -65,18 +65,27 @@ def main():
     time.sleep(3)
     after = look(folder, kernel32)
 
+    missed = online = 0
     for i, name in enumerate(sorted(before)[:25], 1):
         size, attributes, _, disk = before[name]
         _, full, tag, _ = exposed.get(name, before[name])
         later = after.get(name, before[name])[3]
+        left_alone = bool(attributes & RC1_CHECK)
+        not_here = bool(size) and (disk == 0 or bool(full & RC1_CHECK))
+        online += not_here
+        missed += not_here and not left_alone
         print(f"\nfile {i} ({os.path.splitext(name)[1] or 'no extension'}): {size:,} bytes, "
               f"{'unknown' if disk is None else f'{disk:,}'} on disk")
         print(f"  seen by default: {describe(attributes)}")
         print(f"  with details on: {describe(full)}, tag {tag:#x}")
-        print(f"  rc1 would {'leave it alone' if attributes & RC1_CHECK else 'OPEN IT'}, "
-              f"nothing on disk: {'yes' if size and disk == 0 else 'no'}")
+        print(f"  online-only: {'yes' if not_here else 'no'}, "
+              f"folder-facts.py rc1 would {'leave it alone' if left_alone else 'open it'}")
         if later != disk:
-            print(f"  CHANGED WHILE CHECKING: now {later:,} on disk")
+            print(f"  CHANGED WHILE CHECKING: now {later} on disk")
+
+    if len(before) > 25:
+        print(f"\nOnly the first 25 of {len(before)} files are shown.")
+    print(f"\nOnline-only files: {online}. rc1 would wrongly open {missed} of them.")
 
 
 if __name__ == "__main__":

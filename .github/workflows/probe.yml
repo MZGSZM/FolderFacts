@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-latest, windows-11-arm]
+        os: [windows-11-arm]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
