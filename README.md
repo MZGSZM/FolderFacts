@@ -64,7 +64,7 @@ A name and a size can't tell you that a `.txt` file is really a PNG, or that a 1
 * The file list inside ZIP files, to count entries
 * With `--hash`, whole files that have the same size, beginning and end
 
-None of it is written to the report, and nothing is ever sent anywhere. Files that only exist in OneDrive or iCloud aren't opened at all, since that would download them.
+None of it is written to the report, and nothing is ever sent anywhere. Files that only exist in OneDrive or iCloud aren't opened at all, since that would download them. On Windows that goes for any file that takes up no space on disk.
 
 Both versions of the report contain:
 
@@ -72,7 +72,7 @@ Both versions of the report contain:
 * Space on disk, where it's different enough from the size to matter
 * File kind, detected from the content: PNG, JPEG, ZIP, SQLite, Windows executable, private key, gzip and so on. Anything unrecognized is labelled zero-filled, high-entropy (compressed or encrypted) or plain binary.
 * For text: encoding, line endings and line count
-* Image width and height. EXIF data is never parsed.
+* Width and height of PNG, JPEG, GIF, WebP and BMP images. EXIF data is never parsed.
 * ZIP entry count. Names inside the ZIP are not reported.
 * JSON type and number of keys or items. Keys and values stay out.
 * CSV row and column counts
@@ -149,6 +149,8 @@ It exits with 0 when the report was written, 1 when the folder can't be read or 
 
 Sizes, dates and file kinds are not hidden. If those are sensitive for you, this isn't the right tool.
 
+The opt-in extras aren't hidden either. The function names from `--outline` can be enough to recognize a file, so leave `--csv-headers`, `--json-keys` and `--outline` out if nobody should know what the files are.
+
 The `.map.json` file is there so you can read the AI's answer and know which `file_0042.dat` it means. On Linux and macOS only your user can read it, and the script refuses to overwrite one.
 
 ## Comparing
@@ -163,7 +165,8 @@ The `.map.json` file is there so you can read the AI's answer and know which `fi
 
 * Repeated copies without `--hash` are grouped by name and size only. Two files can match on both and still differ inside. Use `--hash` to confirm.
 * Hard links count toward a folder's size every time they show up, but only once toward space on disk, in the first folder they're found in.
-* Windows doesn't tell Python how much space a file takes on disk, so sparse and compressed files show their full size there. Btrfs compression and reflinks don't show up either.
+* On Windows, space on disk isn't rounded up like Explorer's "Size on disk" is, so for most files it's the same as the size. The report leaves it out when it's the same for everything.
+* Btrfs compression and reflinks don't show up in the space on disk.
 * Symlinks and Windows junctions are listed but not followed.
 * Folders more than 100 levels deep are counted but not listed.
 * Snapshot detection only recognizes date-style names: `YYYYMMDD`, `YYYYMMDD-HHMMSS`, `YYYY-MM-DD` and close variants.
