@@ -2,7 +2,7 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
-## 2026.12.29 - Compressed files full of zeros
+## 2026.12.29 - v1.0.0-rc3 - Compressed files full of zeros - Release [here](https://github.com/MZGSZM/FolderFacts/releases/tag/v1.0.0-rc3)
 
 * Fixed files full of zeros not being opened when Windows compression is turned on for them. They show up as "zero-filled" again, and a damaged PDF or photo like that is back in the list of files that don't match their extension.
 
